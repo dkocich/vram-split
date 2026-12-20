@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 vram-split contributors
+-->
+<component type="desktop-application">
+  <id>cz.dkit.vramsplit</id>
+  <name>GPU Memory Split</name>
+  <summary>Show and change the VRAM split on AMD Ryzen AI Max (Strix Halo)</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>Made for AMD Ryzen AI Max (Strix Halo) systems such as the Ryzen AI Max+ 395 with Radeon 8060S; the memory bars work on other AMD APUs too.</p>
+    <p>Shows how an AMD APU divides its memory between the integrated GPU and the CPU: dedicated VRAM (the firmware carve-out), shared GPU memory (GTT) and system RAM. When the kernel exposes it, the BIOS setting behind the carve-out is shown too.</p>
+    <p>On firmware that exposes it through the kernel, the BIOS dedicated graphics memory size can be changed from the app (for example to the minimum and back); it is saved after administrator authentication and applies after a reboot. Confirmed on an HP ZBook Ultra G1a (Ryzen AI Max+ 395); no other machine has been tested. Otherwise a confirmed button reboots straight into firmware setup.</p>
+  </description>
+  <keywords>
+    <keyword>VRAM</keyword>
+    <keyword>UMA frame buffer</keyword>
+    <keyword>dedicated graphics memory</keyword>
+    <keyword>Strix Halo</keyword>
+    <keyword>Ryzen AI Max</keyword>
+    <keyword>Radeon 8060S</keyword>
+    <keyword>GTT</keyword>
+    <keyword>iGPU</keyword>
+    <keyword>BIOS</keyword>
+  </keywords>
+  <developer id="cz.dkit">
+    <name>dkocich</name>
+  </developer>
+  <update_contact>info@dkit.cz</update_contact>
+  <url type="homepage">https://github.com/dkocich/vram-split</url>
+  <url type="bugtracker">https://github.com/dkocich/vram-split/issues</url>
+  <url type="vcs-browser">https://github.com/dkocich/vram-split</url>
+  <launchable type="desktop-id">cz.dkit.vramsplit.desktop</launchable>
+  <releases>
+    <release version="0.1.0" date="2026-12-20"/>
+  </releases>
+  <provides>
+    <binary>vram-split</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+</component>

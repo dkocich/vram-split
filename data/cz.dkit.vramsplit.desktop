@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GPU Memory Split
+Comment=Show the AMD APU memory split and change the BIOS graphics memory size
+Exec=vram-split
+Icon=cz.dkit.vramsplit
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=vram;gtt;igpu;amd;memory;bios;strix halo;ryzen ai max;radeon 8060s;uma frame buffer;dedicated graphics memory;variable graphics memory;
+StartupNotify=true

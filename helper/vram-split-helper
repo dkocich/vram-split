@@ -1,0 +1,131 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 vram-split contributors
+"""vram-split-helper: set the BIOS "dedicated graphics memory" size.
+
+Runs as root through pkexec/polkit (action cz.dkit.vramsplit.set-graphics-memory).
+Usage: vram-split-helper set "<attribute directory name>" "<value>"
+
+It uses only the kernel's documented firmware-attributes interface and nothing else:
+it never touches EFI variables, never handles BIOS passwords, never reboots.
+
+Safety rules, all enforced here because the caller is untrusted:
+  * the attribute name given by the caller must equal the one attribute this helper selects
+    itself (so the app and the helper can never disagree about what is being changed),
+  * the value must be one of the attribute's own ``possible_values`` (read from sysfs),
+  * the attribute must be a ``type`` enumeration whose name looks like a graphics-memory
+    setting and whose every possible value is a size; if more than one attribute qualifies
+    the helper refuses rather than guess (the GUI applies the same rule),
+  * if a BIOS administrator password or enhanced BIOS authentication is enabled the write
+    is refused (this tool does not handle BIOS secrets),
+  * the sysfs root is a constant: it cannot be chosen by the caller.
+
+Exit codes: 0 ok, 2 bad usage or value, 3 BIOS authentication enabled, 4 write failed,
+5 attribute not found, 6 not running as root.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path("/sys/class/firmware-attributes")
+HINTS = ("graphics memory", "frame buffer", "video memory")
+VALUE_RE = re.compile(r"[A-Za-z0-9 .+_-]{1,32}")
+SIZE_RE = re.compile(r"\s*\d+(?:\.\d+)?\s*[KMGT]i?B?\s*", re.IGNORECASE | re.ASCII)
+BLOCKING_ROLES = {"bios-admin", "enhanced-bios-auth"}
+
+EXIT_OK, EXIT_USAGE, EXIT_AUTH, EXIT_WRITE, EXIT_NOT_FOUND, EXIT_NOT_ROOT = 0, 2, 3, 4, 5, 6
+
+
+# Same normalisation as vram_split.core._read_text, so both sides see identical strings.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
+
+
+def read_text(path):
+    try:
+        text = path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    return CONTROL.sub("", text).strip() or None
+
+
+def candidates(root=ROOT):
+    """Directories of every attribute that looks like a graphics-memory size setting."""
+    try:
+        entries = sorted(root.glob("*/attributes/*"))
+    except OSError:
+        return []
+    found = []
+    for attr in entries:
+        if not attr.is_dir():
+            continue
+        fallback = CONTROL.sub("", attr.name.encode("utf-8", "replace").decode("utf-8", "replace"))
+        name = (read_text(attr / "display_name") or fallback).lower()
+        if not any(hint in name for hint in HINTS):
+            continue
+        if read_text(attr / "type") != "enumeration" or read_text(attr / "current_value") is None:
+            continue
+        values = [v.strip() for v in (read_text(attr / "possible_values") or "").split(";")]
+        values = [v for v in values if v]
+        if values and all(SIZE_RE.fullmatch(v) for v in values):
+            found.append(attr)
+    return found
+
+
+def blocking_authentication(root=ROOT):
+    """Name of an enabled BIOS authentication that blocks unattended writes, or None."""
+    try:
+        entries = sorted(root.glob("*/authentication/*"))
+    except OSError:
+        return None
+    for entry in entries:
+        if read_text(entry / "is_enabled") == "1" and read_text(entry / "role") in BLOCKING_ROLES:
+            return entry.name
+    return None
+
+
+def set_value(attribute, value, root=ROOT):
+    """Validate and write ``value``; return (exit_code, message)."""
+    if not VALUE_RE.fullmatch(value):
+        return EXIT_USAGE, "value contains characters that are not allowed"
+    found = candidates(root)
+    if not found:
+        return EXIT_NOT_FOUND, "no graphics-memory size setting is exposed by this firmware"
+    if len(found) > 1:
+        names = ", ".join(sorted(path.name for path in found))
+        return EXIT_NOT_FOUND, f"more than one setting looks like a graphics-memory size: {names}"
+    attr = found[0]
+    if attribute != attr.name:
+        return EXIT_NOT_FOUND, "the setting chosen in the app is not the one this firmware exposes"
+    possible = [v.strip() for v in (read_text(attr / "possible_values") or "").split(";")]
+    if value not in possible:
+        return EXIT_USAGE, f"{value!r} is not one of the allowed values: {'; '.join(possible)}"
+    blocker = blocking_authentication(root)
+    if blocker is not None:
+        return EXIT_AUTH, (
+            f"BIOS authentication ({blocker}) is enabled; change the setting in BIOS setup "
+            "instead. This tool does not handle BIOS passwords."
+        )
+    try:
+        with open(attr / "current_value", "w", encoding="utf-8") as handle:
+            handle.write(value)
+    except OSError as exc:
+        return EXIT_WRITE, f"the firmware rejected the write: {exc.strerror or exc}"
+    return EXIT_OK, f"set {attr.name} to {value}; a reboot is required to apply it"
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] != "set":
+        print('usage: vram-split-helper set "<attribute>" "<value>"', file=sys.stderr)
+        return EXIT_USAGE
+    if os.geteuid() != 0:
+        print("must run as root (through pkexec)", file=sys.stderr)
+        return EXIT_NOT_ROOT
+    code, message = set_value(argv[2], argv[3], ROOT)
+    print(message, file=sys.stdout if code == EXIT_OK else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

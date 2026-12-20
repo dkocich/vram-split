@@ -1,0 +1,58 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uvx ruff@0.16.3 check . helper/vram-split-helper
+      - run: uvx ruff@0.16.3 format --check . helper/vram-split-helper
+      - run: uv run --with mypy --with pytest mypy
+      - run: uv run --with pytest --with pytest-cov pytest --cov=vram_split
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: shellcheck scripts/*.sh
+  ui-and-packaging:
+    runs-on: ubuntu-24.04  # libadwaita 1.5, the oldest supported
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-pytest xvfb \
+            desktop-file-utils appstream
+      - name: Full test suite including GTK tests
+        run: xvfb-run -a /usr/bin/python3 -m pytest
+      - name: Validate desktop file
+        run: desktop-file-validate data/*.desktop
+      - name: Validate AppStream metainfo
+        continue-on-error: true  # appstream warns about the missing homepage URL until one exists
+        run: |
+          appstreamcli validate --no-net data/*.metainfo.xml
+      - name: Install and uninstall into a temp prefix
+        run: |
+          PYTHON=/usr/bin/python3 PREFIX="$RUNNER_TEMP/prefix" ./scripts/install.sh
+          "$RUNNER_TEMP/prefix/bin/vram-split" --version
+          PREFIX="$RUNNER_TEMP/prefix" ./scripts/uninstall.sh
+          test -z "$(find "$RUNNER_TEMP/prefix" -type f ! -name '*.cache')"
+      - name: Build deb
+        run: ./scripts/build-deb.sh
